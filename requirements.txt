@@ -1,0 +1,2 @@
+bleak>=0.22
+bluez-peripheral>=0.1.7; sys_platform == "linux"
