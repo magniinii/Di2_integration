@@ -1,8 +1,9 @@
-"""Di2 D-FLY -> Zwift virtual shifting bridge (run on the Raspberry Pi).
+"""Di2 D-FLY -> Zwift virtual shifting bridge (Raspberry Pi / Linux, or Windows for testing).
 
   python bridge.py                 # Di2 -> Zwift
   python bridge.py --keyboard      # no Di2: type u/d + Enter to test the Zwift side
   python bridge.py --pair --di2 AA:BB:CC:DD:EE:FF -v
+  python bridge.py --layout fc82   # Windows only: alternative GATT layout
 """
 from __future__ import annotations
 
@@ -11,7 +12,12 @@ import asyncio
 import logging
 import sys
 
-from zwift_ride import SHIFT_DOWN, SHIFT_UP, ZwiftRideEmulator
+from zwift_protocol import SHIFT_DOWN, SHIFT_UP
+
+if sys.platform == "win32":
+    from zwift_ride_win import ZwiftRideEmulatorWin as ZwiftRideEmulator
+else:
+    from zwift_ride import ZwiftRideEmulator
 
 # D-FLY channel -> Zwift button. Ch.1/Ch.2 = the two buttons you assigned in E-TUBE.
 CHANNEL_MAP = {1: SHIFT_UP, 2: SHIFT_DOWN}
@@ -34,12 +40,14 @@ async def main() -> None:
     p.add_argument("--pair", action="store_true", help="bond with the Di2 first")
     p.add_argument("--name", default="KICKR BIKE PRO 1337", help="advertised name")
     p.add_argument("--mfr", action="store_true", help="also advertise Zwift manufacturer data")
+    p.add_argument("--layout", choices=["split", "fc82"], default="split",
+                   help="Windows only: where the Zwift characteristics live")
     p.add_argument("-v", action="store_true")
     a = p.parse_args()
     logging.basicConfig(level=logging.DEBUG if a.v else logging.INFO,
                         format="%(asctime)s %(name)-5s %(message)s")
 
-    emu = ZwiftRideEmulator(name=a.name, manufacturer_data=a.mfr)
+    emu = ZwiftRideEmulator(name=a.name, manufacturer_data=a.mfr, layout=a.layout)
     await emu.start()
 
     if a.keyboard:

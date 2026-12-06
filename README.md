@@ -25,6 +25,21 @@ python di2.py -v
 Press the buttons. You should see `>>> D-FLY Ch.1 short`. If you get connected but nothing
 arrives, try `python di2.py --pair`, or pair the "RDR…" device in Windows Bluetooth settings.
 
+## Step 1b: test the Zwift side on the laptop (Windows)
+`zwift_ride_win.py` emulates the controller with the Windows Bluetooth (WinRT) API, using
+packages that come with bleak.
+- **Zwift must run on another device** (phone, tablet, Apple TV, another PC). The laptop
+  cannot connect to itself.
+- The controller shows up under your **PC's Bluetooth name**, not "KICKR BIKE PRO 1337".
+```powershell
+python bridge.py --keyboard -v              # type u / d + Enter
+python bridge.py --keyboard -v --layout fc82   # if Zwift doesn't find / use the first layout
+python bridge.py -v                          # Di2 -> laptop -> Zwift on your phone/tablet
+```
+Check with the nRF Connect app on your phone that `FC82` is advertised. In Zwift, open
+Pairing → Controls. The log should show `Zwift wrote 52 69 64 65 4f 6e` and then
+`RideOn handshake done`.
+
 ## Step 2: the Pi (Raspberry Pi OS Bookworm)
 ```bash
 sudo apt install -y python3-venv bluez
@@ -57,6 +72,16 @@ WantedBy=multi-user.target
 ```
 `sudo systemctl enable --now di2bridge`. Your user needs Bluetooth D-Bus access; if not,
 add it to the `bluetooth` group or run the service as root.
+
+## Files
+| file | what |
+|---|---|
+| `di2.py` | Di2 D-FLY reader (bleak, any OS). `python di2.py -v` on its own to test |
+| `zwift_protocol.py` | Zwift Ride protocol: handshake, keep-alive, button frames |
+| `zwift_ride.py` | controller emulator for Linux/BlueZ (the Pi) |
+| `zwift_ride_win.py` | controller emulator for Windows (testing on the laptop) |
+| `bridge.py` | glues them together, picks the backend by OS |
+| `test_offline.py` | tests without Bluetooth |
 
 ## Mapping
 In `bridge.py`, `CHANNEL_MAP` maps channels to buttons: Ch.1 → `SHIFT_UP` (Ride right
