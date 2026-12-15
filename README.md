@@ -55,8 +55,17 @@ Manual test: `~/di2env/bin/python bridge.py --keyboard --mfr --device-type 0x08 
 
 How Zwift sees it: the Pi advertises as the **left unit of a Zwift Ride** (name "Zwift Ride",
 FC82, manufacturer data `094A 08 13 37`). Zwift lists it as "Zwift Ride 1337" under
-**Controls**, which only unlocks once a trainer is paired. Tested working on Windows Zwift
-**through Zwift Companion** on the phone (Zwift's own Bluetooth did not list the Ride).
+**Controls**, which only unlocks once a trainer is paired. Tested working:
+- **Windows Zwift, laptop Bluetooth directly**, after deleting Windows' stale record of the
+  Pi (it had been paired earlier as a classic device, and Windows "paired" with that memory
+  without ever connecting). In an admin PowerShell, with the Pi's address in lowercase:
+  `Remove-Item 'HKLM:\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices\dca632789c18' -Recurse`
+  then `Restart-Service bthserv -Force`. The first connection took ~45 s.
+- Windows Zwift through **Zwift Companion** on the phone.
+- **Zwift on Android**, directly.
+
+Things that did not help (do not retry): LE-only `ControllerMode`, and a random static
+address on the Pi (the Di2 link then failed and phones were dropped).
 As a Click v2 (`--device-type 0x0B`) Zwift found it directly but stayed on "Connecting…"
 waiting for the second Click unit.
 
