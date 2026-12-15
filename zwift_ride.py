@@ -82,6 +82,7 @@ class BatteryService(Service):
 
 
 APPEARANCE_CYCLING = 0x0480  # Bluetooth appearance "Generic Cycling"
+ADVERT_PATH = "/com/spacecheese/bluez_peripheral/advert0"
 
 
 class ZwiftRideEmulator:
@@ -101,10 +102,28 @@ class ZwiftRideEmulator:
         mfr = {ZWIFT_COMPANY_ID: bytes([self.device_type, 0x13, 0x37])} if self.manufacturer_data else {}
         # timeout 0: keep advertising (BlueZ); re-run if your BlueZ version stops anyway.
         advert = Advertisement(self.name, ["FC82"], APPEARANCE_CYCLING, 0, manufacturerData=mfr)
-        await advert.register(bus, adapter)
+        await advert.register(bus, adapter, ADVERT_PATH)
+        self._bus, self._adapter, self._advert = bus, adapter, advert
         log.info("Advertising as '%s' (FC82%s). In Zwift: Pairing -> Power Source -> '%s' "
                  "(it should then also become the Controller).",
                  self.name, " + Zwift manufacturer data" if mfr else "", self.name)
+
+    @property
+    def zwift_connected(self) -> bool:
+        return self.service.protocol.handshake_done.is_set()
+
+    async def readvertise(self) -> None:
+        """Unregister and re-register the advertisement.
+
+        When the Pi connects to the Di2 (central role), the kernel pauses advertising
+        and on this Pi it did not come back: the Pi became invisible to Zwift."""
+        mgr = self._adapter._proxy.get_interface("org.bluez.LEAdvertisingManager1")
+        try:
+            await mgr.call_unregister_advertisement(ADVERT_PATH)
+        except Exception as e:  # not registered any more: fine
+            log.debug("unregister advert: %s", e)
+        await self._advert.register(self._bus, self._adapter, ADVERT_PATH)
+        log.info("Advertising refreshed ('%s')", self.name)
 
     async def press(self, mask: int, hold: float = 0.1) -> None:
         await self.service.protocol.press(mask, hold)

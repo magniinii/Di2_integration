@@ -91,7 +91,8 @@ async def find_di2(timeout: float = 15.0, address: Optional[str] = None) -> BLED
 
 async def run_di2(on_event: Callable[[DflyEvent], None],
                   address: Optional[str] = None,
-                  pair: bool = False) -> None:
+                  pair: bool = False,
+                  on_connected: Optional[Callable[[], None]] = None) -> None:
     """Connect, subscribe and call on_event for every press. Reconnects forever."""
     while True:
         try:
@@ -112,6 +113,8 @@ async def run_di2(on_event: Callable[[DflyEvent], None],
 
                 await client.start_notify(DFLY_CHAR, handler)
                 log.info("Subscribed to D-FLY channels. Press a D-FLY button.")
+                if on_connected:
+                    on_connected()
                 await disconnected.wait()
                 log.warning("Di2 disconnected")
         except Exception as e:

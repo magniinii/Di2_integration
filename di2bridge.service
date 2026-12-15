@@ -12,7 +12,10 @@ WorkingDirectory=/home/pi/di2bridge
 # '+' runs as root: make sure the radio is not soft-blocked and is powered on.
 ExecStartPre=+/usr/sbin/rfkill unblock bluetooth
 ExecStartPre=+/usr/bin/bluetoothctl power on
-ExecStart=/home/pi/di2env/bin/python -u bridge.py --mfr --device-type 0x0B --name "Zwift Click" -v
+# BlueZ keeps the Di2 link open when the bridge stops; drop it so the new run can find the Di2.
+ExecStartPre=+/bin/bash -c 'for d in $(bluetoothctl devices Connected | cut -d" " -f2); do bluetoothctl disconnect $d; done; true'
+ExecStopPost=+/bin/bash -c 'for d in $(bluetoothctl devices Connected | cut -d" " -f2); do bluetoothctl disconnect $d; done; true'
+ExecStart=/home/pi/di2env/bin/python -u bridge.py --mfr --device-type 0x08 --name "Zwift Ride" -v
 Restart=always
 RestartSec=5
 

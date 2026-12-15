@@ -50,23 +50,27 @@ ssh pi@di2bridge.local 'python3 -m venv ~/di2env && ~/di2env/bin/pip install ble
 scp di2.py zwift_protocol.py zwift_ride.py bridge.py test_offline.py di2bridge.service pi@di2bridge.local:di2bridge/
 ssh pi@di2bridge.local 'cd di2bridge && ~/di2env/bin/python test_offline.py'
 ```
-Manual test: `~/di2env/bin/python bridge.py --keyboard --mfr --device-type 0x0B --name "Zwift Click" -v`
+Manual test: `~/di2env/bin/python bridge.py --keyboard --mfr --device-type 0x08 --name "Zwift Ride" -v`
 (type u/d). Stop the service first if it runs (`sudo systemctl stop di2bridge`).
 
-How Zwift sees it: the Pi advertises as a **Zwift Click v2** (name "Zwift Click", FC82,
-manufacturer data `094A 0B 13 37`). Zwift lists it as "Zwift Click 1337" under
-**Controls**, which only unlocks once a trainer is paired. Without `--mfr` it advertises as
-"KICKR BIKE PRO 1337" (BikeControl's choice).
+How Zwift sees it: the Pi advertises as the **left unit of a Zwift Ride** (name "Zwift Ride",
+FC82, manufacturer data `094A 08 13 37`). Zwift lists it as "Zwift Ride 1337" under
+**Controls**, which only unlocks once a trainer is paired. Tested working on Windows Zwift
+**through Zwift Companion** on the phone (Zwift's own Bluetooth did not list the Ride).
+As a Click v2 (`--device-type 0x0B`) Zwift found it directly but stayed on "Connecting…"
+waiting for the second Click unit.
 
-After "RideOn", Zwift (Zwift Protocol 2.3) asks the controller for device info (versions,
-name, serial). Those requests are logged as `Zwift wrote …` but not answered yet.
+After "RideOn" Zwift sends `00 08 00`, `41 08 05` and a GET (object 16) that is not
+answered; Zwift logs a timeout and carries on. Shifts work.
+
+Status check: `ssh pi@di2bridge.local bash di2bridge/status.sh`
 
 ### Extra Wi-Fi network
 `ssh -t pi@di2bridge.local ./add_wifi.sh` asks for SSID and password (hidden) and adds a
 WPA2-Personal network to NetworkManager. The Pi joins whichever known network is in range.
 
 ### Autostart (systemd)
-[di2bridge.service](di2bridge.service) unblocks Bluetooth and runs the bridge as a Click v2:
+[di2bridge.service](di2bridge.service) unblocks Bluetooth and runs the bridge as a Zwift Ride (left):
 ```bash
 ssh pi@di2bridge.local 'sudo cp ~/di2bridge/di2bridge.service /etc/systemd/system/ && sudo systemctl enable --now di2bridge'
 ssh pi@di2bridge.local journalctl -u di2bridge -f      # live log

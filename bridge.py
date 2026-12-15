@@ -84,7 +84,29 @@ async def main() -> None:
         if mask and ev.kind in FIRE_ON:
             asyncio.get_running_loop().create_task(emu.press(mask))
 
-    await run_di2(on_event, address=a.di2, pair=a.pair)
+    readvertise = getattr(emu, "readvertise", None)  # Pi/BlueZ only
+
+    def on_di2_connected() -> None:
+        # Connecting to the Di2 can switch the Pi's advertising off: switch it back on.
+        if readvertise:
+            asyncio.get_running_loop().create_task(_safe(readvertise()))
+
+    async def _safe(coro) -> None:
+        try:
+            await coro
+        except Exception as e:
+            logging.warning("readvertise failed: %s", e)
+
+    async def advert_watchdog() -> None:
+        # Safety net: refresh the advertisement every 60 s until Zwift has connected.
+        while True:
+            await asyncio.sleep(60)
+            if not emu.zwift_connected:
+                await _safe(readvertise())
+
+    if readvertise:
+        asyncio.get_running_loop().create_task(advert_watchdog())
+    await run_di2(on_event, address=a.di2, pair=a.pair, on_connected=on_di2_connected)
 
 
 if __name__ == "__main__":
