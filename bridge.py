@@ -33,21 +33,43 @@ async def keyboard_loop(emu: ZwiftRideEmulator) -> None:
             await emu.press(SHIFT_UP if line == "u" else SHIFT_DOWN)
 
 
+_LOCK_PORT = 47652  # single-instance lock (localhost only)
+
+
+def single_instance_lock():
+    """Refuse to start twice: a second bridge fights over the Di2 (one connection only)
+    and over the advertising."""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind(("127.0.0.1", _LOCK_PORT))
+    except OSError:
+        sys.exit("Another bridge.py is already running (it holds the Di2 connection). "
+                 "Stop it with Ctrl+C in its terminal first.")
+    return s
+
+
 async def main() -> None:
+    _lock = single_instance_lock()  # noqa: F841 (kept open for the lifetime of the process)
     p = argparse.ArgumentParser()
     p.add_argument("--keyboard", action="store_true", help="test without a Di2")
     p.add_argument("--di2", help="Di2 BLE address (skip scanning)")
     p.add_argument("--pair", action="store_true", help="bond with the Di2 first")
     p.add_argument("--name", default="KICKR BIKE PRO 1337", help="advertised name")
     p.add_argument("--mfr", action="store_true", help="also advertise Zwift manufacturer data")
+    p.add_argument("--device-type", default="0x08",
+                   help="device byte in the manufacturer data: 0x08 Ride left, 0x07 Ride right, "
+                        "0x09 Click, 0x0A/0x0B Click v2")
     p.add_argument("--layout", choices=["split", "fc82"], default="split",
                    help="Windows only: where the Zwift characteristics live")
     p.add_argument("-v", action="store_true")
     a = p.parse_args()
     logging.basicConfig(level=logging.DEBUG if a.v else logging.INFO,
                         format="%(asctime)s %(name)-5s %(message)s")
+    logging.getLogger("bleak").setLevel(logging.INFO)  # its scan log floods the terminal
 
-    emu = ZwiftRideEmulator(name=a.name, manufacturer_data=a.mfr, layout=a.layout)
+    emu = ZwiftRideEmulator(name=a.name, manufacturer_data=a.mfr, layout=a.layout,
+                            device_type=int(a.device_type, 0))
     await emu.start()
 
     if a.keyboard:

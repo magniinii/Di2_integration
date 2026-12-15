@@ -40,38 +40,40 @@ Check with the nRF Connect app on your phone that `FC82` is advertised. In Zwift
 Pairing → Controls. The log should show `Zwift wrote 52 69 64 65 4f 6e` and then
 `RideOn handshake done`.
 
-## Step 2: the Pi (Raspberry Pi OS Bookworm)
+## Step 2: the Pi (Raspberry Pi OS Lite 64-bit, trixie / BlueZ 5.82 tested)
+Flash with Raspberry Pi Imager: hostname `di2bridge`, user `pi`, Wi-Fi, SSH with
+public-key authentication. Then, from the laptop:
 ```bash
-sudo apt install -y python3-venv bluez
-python3 -m venv ~/di2env && ~/di2env/bin/pip install bleak bluez-peripheral
-python3 test_offline.py
-~/di2env/bin/python bridge.py --keyboard -v   # Zwift side alone: type u/d
-~/di2env/bin/python bridge.py -v              # full bridge
+ssh pi@di2bridge.local 'sudo rfkill unblock bluetooth && bluetoothctl power on'
+ssh pi@di2bridge.local 'sudo usermod -aG bluetooth pi && sudo apt-get install -y python3-venv'
+ssh pi@di2bridge.local 'python3 -m venv ~/di2env && ~/di2env/bin/pip install bleak bluez-peripheral'
+scp di2.py zwift_protocol.py zwift_ride.py bridge.py test_offline.py di2bridge.service pi@di2bridge.local:di2bridge/
+ssh pi@di2bridge.local 'cd di2bridge && ~/di2env/bin/python test_offline.py'
 ```
-In Zwift, open Pairing → Controls and pick the advertised name. Turn on virtual shifting
-(this needs a trainer that supports Zwift's virtual shifting, or Zwift's own setting).
+Manual test: `~/di2env/bin/python bridge.py --keyboard --mfr --device-type 0x0B --name "Zwift Click" -v`
+(type u/d). Stop the service first if it runs (`sudo systemctl stop di2bridge`).
 
-If Zwift doesn't see it, try these in order:
-1. `--mfr` (adds Zwift manufacturer data 0x094A / Ride-left).
-2. `--name "Zwift SF2"`.
-3. Check the log for writes from Zwift other than `RideOn`. Those requests are not answered yet.
+How Zwift sees it: the Pi advertises as a **Zwift Click v2** (name "Zwift Click", FC82,
+manufacturer data `094A 0B 13 37`). Zwift lists it as "Zwift Click 1337" under
+**Controls**, which only unlocks once a trainer is paired. Without `--mfr` it advertises as
+"KICKR BIKE PRO 1337" (BikeControl's choice).
+
+After "RideOn", Zwift (Zwift Protocol 2.3) asks the controller for device info (versions,
+name, serial). Those requests are logged as `Zwift wrote …` but not answered yet.
+
+### Extra Wi-Fi network
+`ssh -t pi@di2bridge.local ./add_wifi.sh` asks for SSID and password (hidden) and adds a
+WPA2-Personal network to NetworkManager. The Pi joins whichever known network is in range.
 
 ### Autostart (systemd)
-`/etc/systemd/system/di2bridge.service`:
-```ini
-[Unit]
-After=bluetooth.target
-Requires=bluetooth.target
-[Service]
-WorkingDirectory=/home/pi/di2bridge
-ExecStart=/home/pi/di2env/bin/python bridge.py
-Restart=always
-User=pi
-[Install]
-WantedBy=multi-user.target
+[di2bridge.service](di2bridge.service) unblocks Bluetooth and runs the bridge as a Click v2:
+```bash
+ssh pi@di2bridge.local 'sudo cp ~/di2bridge/di2bridge.service /etc/systemd/system/ && sudo systemctl enable --now di2bridge'
+ssh pi@di2bridge.local journalctl -u di2bridge -f      # live log
 ```
-`sudo systemctl enable --now di2bridge`. Your user needs Bluetooth D-Bus access; if not,
-add it to the `bluetooth` group or run the service as root.
+
+### Zwift's own log (Windows)
+`%LOCALAPPDATA%\Zwift\logs\Log.txt`: search for `[BLE]`, `ZwiftProtocol`, `component type`.
 
 ## Files
 | file | what |

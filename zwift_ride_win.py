@@ -8,9 +8,9 @@ Limits on Windows:
   * The advertised name is the PC's Bluetooth name; no manufacturer data.
 
 Layouts (--layout):
-  split (default)  FC82 service advertised (with a placeholder characteristic),
-                   Zwift characteristics in 00000001-19CA... (published, not advertised).
-                   This matches what BikeControl's emulator exposes.
+  split (default)  FC82 service (with a placeholder characteristic) plus the Zwift
+                   characteristics in 00000001-19CA...; both are advertised.
+                   Same GATT layout as BikeControl's emulator.
   fc82             Zwift characteristics directly inside the advertised FC82 service.
 """
 from __future__ import annotations
@@ -28,10 +28,14 @@ from winrt.windows.devices.bluetooth.genericattributeprofile import (
     GattServiceProviderAdvertisingParameters,
     GattWriteOption,
 )
+from winrt.windows.devices.bluetooth.advertisement import (
+    BluetoothLEAdvertisementPublisher,
+    BluetoothLEManufacturerData,
+)
 from winrt.windows.storage.streams import Buffer
 
-from zwift_protocol import (ASYNC, RIDE_ADVERT_UUID, RIDE_ON, SYNC_RX, SYNC_TX, ZWIFT_SERVICE,
-                            ZwiftRideProtocol)
+from zwift_protocol import (ASYNC, RIDE_ADVERT_UUID, RIDE_LEFT_SIDE, RIDE_ON, SYNC_RX, SYNC_TX,
+                            ZWIFT_COMPANY_ID, ZWIFT_SERVICE, ZwiftRideProtocol)
 
 log = logging.getLogger("zwift")
 
@@ -67,8 +71,12 @@ async def _char(provider: GattServiceProvider, char_uuid: str, props, static: by
 
 
 class ZwiftRideEmulatorWin:
-    def __init__(self, layout: str = "split", **_):
+    def __init__(self, layout: str = "split", manufacturer_data: bool = False,
+                 device_type: int = RIDE_LEFT_SIDE, **_):
         self.layout = layout
+        self.manufacturer_data = manufacturer_data
+        self.device_type = device_type
+        self._publisher: BluetoothLEAdvertisementPublisher | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._providers: list[GattServiceProvider] = []
         self.protocol = ZwiftRideProtocol(self._notify_async, self._notify_tx)
@@ -90,8 +98,12 @@ class ZwiftRideEmulatorWin:
 
     # ---- incoming (called on a WinRT thread) -----------------------------
     def _on_write(self, sender, args) -> None:
-        deferral = args.get_deferral()
-        asyncio.run_coroutine_threadsafe(self._handle_write(args, deferral), self._loop)
+        log.info("Write request on %s", sender.uuid)
+        try:
+            deferral = args.get_deferral()
+            asyncio.run_coroutine_threadsafe(self._handle_write(args, deferral), self._loop)
+        except Exception as e:
+            log.exception("write request failed: %s", e)
 
     async def _handle_write(self, args, deferral) -> None:
         try:
@@ -101,7 +113,7 @@ class ZwiftRideEmulatorWin:
                 request.respond()
             self.protocol.on_write(value)
         except Exception as e:
-            log.warning("write handling failed: %s", e)
+            log.exception("write handling failed: %s", e)
         finally:
             deferral.complete()
 
@@ -124,21 +136,48 @@ class ZwiftRideEmulatorWin:
 
         self._async_char = await _char(zwift, ASYNC, P.NOTIFY)
         self._tx_char = await _char(zwift, SYNC_TX, P.READ | P.INDICATE, static=RIDE_ON)
-        rx = await _char(zwift, SYNC_RX, P.WRITE | P.WRITE_WITHOUT_RESPONSE)
-        rx.add_write_requested(self._on_write)
-        for c in (self._async_char, self._tx_char):
-            c.add_subscribed_clients_changed(self._on_subscribers)
+        # Keep a reference: if the Python wrapper is garbage-collected, its event
+        # handler can be lost (subscriptions worked, writes never arrived).
+        self._rx_char = await _char(zwift, SYNC_RX, P.WRITE | P.WRITE_WITHOUT_RESPONSE)
+        self._rx_token = self._rx_char.add_write_requested(self._on_write)
+        self._gatt = (advert, zwift)
+        self._sub_tokens = [c.add_subscribed_clients_changed(self._on_subscribers)
+                            for c in (self._async_char, self._tx_char)]
 
         for prov in {id(p): p for p in (advert, zwift)}.values():
             params = GattServiceProviderAdvertisingParameters()
             params.is_connectable = True
-            params.is_discoverable = prov is advert   # only FC82 goes in the advertisement
+            # Windows only publishes a service that is discoverable (otherwise it stays
+            # CREATED), so both FC82 and 00000001-19CA... are advertised.
+            params.is_discoverable = True
             prov.add_advertisement_status_changed(self._on_adv_status)
-            prov.start_advertising(params)
+            prov.start_advertising_with_parameters(params)
             self._providers.append(prov)
+
+        if self.manufacturer_data:
+            self._start_manufacturer_advert()
 
         log.info("Advertising FC82 (layout=%s) under this PC's Bluetooth name. "
                  "Open Zwift on another device -> Pairing -> Controls.", self.layout)
+
+    def _start_manufacturer_advert(self) -> None:
+        """Extra advertisement with Zwift manufacturer data (0x094A + device type).
+
+        A GattServiceProvider cannot carry manufacturer data, so this uses a separate
+        BluetoothLEAdvertisementPublisher. That advertisement is not connectable by
+        itself; whether Zwift links it to the FC82 advertisement depends on Windows
+        using the same Bluetooth address for both (check in nRF Connect).
+        """
+        md = BluetoothLEManufacturerData()
+        md.company_id = ZWIFT_COMPANY_ID
+        md.data = _buf(bytes([self.device_type, 0x13, 0x37]))
+        pub = BluetoothLEAdvertisementPublisher()
+        pub.advertisement.manufacturer_data.append(md)
+        pub.add_status_changed(
+            lambda s, a: log.info("Manufacturer advert: %s (error %s)", a.status, a.error))
+        pub.start()
+        self._publisher = pub
+        log.info("Also advertising Zwift manufacturer data 094A %02X 13 37", self.device_type)
 
     async def press(self, mask: int, hold: float = 0.1) -> None:
         await self.protocol.press(mask, hold)

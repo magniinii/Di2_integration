@@ -7,13 +7,22 @@ from bluez_peripheral.advert import Advertisement
 from bluez_peripheral.agent import NoIoAgent
 from bluez_peripheral.gatt.characteristic import CharacteristicFlags as CF
 from bluez_peripheral.gatt.characteristic import characteristic
-from bluez_peripheral.gatt.service import Service
+from bluez_peripheral.gatt.service import Service, ServiceCollection
 from bluez_peripheral.util import Adapter, get_message_bus
 
 from zwift_protocol import (ASYNC, IDLE_FRAME, RIDE_LEFT_SIDE, RIDE_ON, SYNC_RX, SYNC_TX,
                             ZWIFT_COMPANY_ID, ZWIFT_SERVICE, ZwiftRideProtocol)
 
 log = logging.getLogger("zwift")
+
+
+async def get_adapter(bus, name: str = "hci0") -> Adapter:
+    """Pick the adapter by name. bluez-peripheral's Adapter.get_first() treats every
+    node under /org/bluez as an adapter and crashes on BlueZ 5.8x, which also
+    exposes /org/bluez/test."""
+    path = f"/org/bluez/{name}"
+    introspection = await bus.introspect("org.bluez", path)
+    return Adapter(bus.get_proxy_object("org.bluez", path, introspection))
 
 
 class ZwiftRideService(Service):
@@ -38,22 +47,64 @@ class ZwiftRideService(Service):
         self.protocol.on_write(bytes(value))
 
 
+class DeviceInfoService(Service):
+    """Standard Device Information (180A), as BikeControl's emulator also exposes."""
+
+    def __init__(self) -> None:
+        super().__init__("180A", True)
+
+    @characteristic("2A29", CF.READ)
+    def manufacturer(self, options):
+        return b"Di2Bridge"
+
+    @characteristic("2A25", CF.READ)
+    def serial(self, options):
+        return b"09-D12B00000001"
+
+    @characteristic("2A27", CF.READ)
+    def hardware_rev(self, options):
+        return b"A.0"
+
+    @characteristic("2A26", CF.READ)
+    def firmware_rev(self, options):
+        return b"1.0.0"
+
+
+class BatteryService(Service):
+    """Standard Battery service (180F), always 100 %."""
+
+    def __init__(self) -> None:
+        super().__init__("180F", True)
+
+    @characteristic("2A19", CF.READ | CF.NOTIFY)
+    def level(self, options):
+        return bytes([100])
+
+
+APPEARANCE_CYCLING = 0x0480  # Bluetooth appearance "Generic Cycling"
+
+
 class ZwiftRideEmulator:
-    def __init__(self, name: str = "KICKR BIKE PRO 1337", manufacturer_data: bool = False, **_):
+    def __init__(self, name: str = "KICKR BIKE PRO 1337", manufacturer_data: bool = False,
+                 device_type: int = RIDE_LEFT_SIDE, **_):
         self.name = name
         self.manufacturer_data = manufacturer_data
+        self.device_type = device_type
         self.service = ZwiftRideService()
 
     async def start(self) -> None:
         bus = await get_message_bus()
-        await self.service.register(bus)
+        adapter = await get_adapter(bus)
+        self._services = ServiceCollection([self.service, DeviceInfoService(), BatteryService()])
+        await self._services.register(bus, adapter=adapter)
         await NoIoAgent().register(bus)
-        adapter = await Adapter.get_first(bus)
-        mfr = {ZWIFT_COMPANY_ID: bytes([RIDE_LEFT_SIDE, 0x13, 0x37])} if self.manufacturer_data else {}
+        mfr = {ZWIFT_COMPANY_ID: bytes([self.device_type, 0x13, 0x37])} if self.manufacturer_data else {}
         # timeout 0: keep advertising (BlueZ); re-run if your BlueZ version stops anyway.
-        advert = Advertisement(self.name, ["FC82"], 0x03C0, 0, manufacturerData=mfr)
+        advert = Advertisement(self.name, ["FC82"], APPEARANCE_CYCLING, 0, manufacturerData=mfr)
         await advert.register(bus, adapter)
-        log.info("Advertising as '%s' (FC82). Pick it as Controller in Zwift.", self.name)
+        log.info("Advertising as '%s' (FC82%s). In Zwift: Pairing -> Power Source -> '%s' "
+                 "(it should then also become the Controller).",
+                 self.name, " + Zwift manufacturer data" if mfr else "", self.name)
 
     async def press(self, mask: int, hold: float = 0.1) -> None:
         await self.service.protocol.press(mask, hold)

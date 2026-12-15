@@ -1,0 +1,20 @@
+# Starts the Di2 -> Zwift bridge on boot (Raspberry Pi).
+# Install:  sudo cp di2bridge.service /etc/systemd/system/ && sudo systemctl enable --now di2bridge
+# Live log: journalctl -u di2bridge -f
+[Unit]
+Description=Di2 D-FLY to Zwift controller bridge
+After=bluetooth.target
+Requires=bluetooth.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/di2bridge
+# '+' runs as root: make sure the radio is not soft-blocked and is powered on.
+ExecStartPre=+/usr/sbin/rfkill unblock bluetooth
+ExecStartPre=+/usr/bin/bluetoothctl power on
+ExecStart=/home/pi/di2env/bin/python -u bridge.py --mfr --device-type 0x0B --name "Zwift Click" -v
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
