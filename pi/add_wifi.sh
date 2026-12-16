@@ -1,5 +1,7 @@
 #!/bin/bash
-# Add an extra WPA2-Personal Wi-Fi network to NetworkManager. The password is read
+# Add an extra WPA2-Personal Wi-Fi network to NetworkManager.
+# Run: ssh -t pi@di2bridge.local bash di2bridge/pi/add_wifi.sh
+# The password is read
 # without echo and passed straight to nmcli; it is not printed or logged.
 set -e
 read -r -p "Wi-Fi network name (SSID): " SSID

@@ -9,7 +9,7 @@ Unencrypted protocol (see makinolo.com "Zwift Ride protocol" and BikeControl gpl
   button frame   0x23 + protobuf{ field1 varint = ~buttonMask & 0xFFFFFFFF }  (active low)
   idle/keepalive 23 08 FF FF FF FF 0F
 
-Backends: zwift_ride.py (Linux/BlueZ, the Pi) and zwift_ride_win.py (Windows/WinRT).
+BLE side: ble.py (Linux/BlueZ, the Raspberry Pi).
 """
 from __future__ import annotations
 

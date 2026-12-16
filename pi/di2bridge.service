@@ -1,5 +1,5 @@
 # Starts the Di2 -> Zwift bridge on boot (Raspberry Pi).
-# Install:  sudo cp di2bridge.service /etc/systemd/system/ && sudo systemctl enable --now di2bridge
+# Installed by pi/install.sh (or: sudo cp pi/di2bridge.service /etc/systemd/system/ && sudo systemctl enable --now di2bridge)
 # Live log: journalctl -u di2bridge -f
 [Unit]
 Description=Di2 D-FLY to Zwift controller bridge
@@ -15,7 +15,7 @@ ExecStartPre=+/usr/bin/bluetoothctl power on
 # BlueZ keeps the Di2 link open when the bridge stops; drop it so the new run can find the Di2.
 ExecStartPre=+/bin/bash -c 'for d in $(bluetoothctl devices Connected | cut -d" " -f2); do bluetoothctl disconnect $d; done; true'
 ExecStopPost=+/bin/bash -c 'for d in $(bluetoothctl devices Connected | cut -d" " -f2); do bluetoothctl disconnect $d; done; true'
-ExecStart=/home/pi/di2env/bin/python -u bridge.py --mfr --device-type 0x08 --name "Zwift Ride" -v
+ExecStart=/home/pi/di2env/bin/python -u bridge.py -v
 Restart=always
 RestartSec=5
 

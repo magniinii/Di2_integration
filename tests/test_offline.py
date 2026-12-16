@@ -1,5 +1,7 @@
-"""Offline checks that need no Bluetooth: python test_offline.py"""
-import sys, types
+"""Offline checks that need no Bluetooth: python tests/test_offline.py"""
+import pathlib, sys, types
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))  # repo root
 
 try:
     import bleak  # noqa: F401
@@ -13,7 +15,7 @@ except ImportError:  # stub so the decoder can be tested without bleak installed
 import asyncio
 
 from di2 import DflyDecoder
-from zwift_protocol import IDLE_FRAME, RIDE_ON, SHIFT_DOWN, SHIFT_UP, ZwiftRideProtocol, keypad_frame
+from zwift.protocol import IDLE_FRAME, RIDE_ON, SHIFT_DOWN, SHIFT_UP, ZwiftRideProtocol, keypad_frame
 
 d = DflyDecoder()
 assert d.feed(bytes([0x00, 0x13, 0xF0, 0xF0, 0xF0])) == []          # baseline

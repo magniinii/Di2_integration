@@ -1,5 +1,5 @@
 #!/bin/bash
-# Quick health check of the Di2 bridge on the Pi.  Run: ssh pi@di2bridge.local bash di2bridge/status.sh
+# Quick health check of the Di2 bridge on the Pi.  Run: ssh pi@di2bridge.local bash di2bridge/pi/status.sh
 echo "== Service ==";      systemctl is-active di2bridge; systemctl show di2bridge -p ActiveEnterTimestamp --value
 echo "== Bluetooth ==";    bluetoothctl show | grep -E "Powered|ActiveInstances"
 echo "== Connected ==";    bluetoothctl devices Connected

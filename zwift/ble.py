@@ -1,4 +1,4 @@
-"""Zwift Ride controller emulator, Linux/BlueZ backend (Raspberry Pi). See zwift_protocol.py."""
+"""Zwift Ride controller emulator over BLE, Linux/BlueZ (Raspberry Pi). Protocol: protocol.py."""
 from __future__ import annotations
 
 import logging
@@ -10,7 +10,7 @@ from bluez_peripheral.gatt.characteristic import characteristic
 from bluez_peripheral.gatt.service import Service, ServiceCollection
 from bluez_peripheral.util import Adapter, get_message_bus
 
-from zwift_protocol import (ASYNC, IDLE_FRAME, RIDE_LEFT_SIDE, RIDE_ON, SYNC_RX, SYNC_TX,
+from .protocol import (ASYNC, IDLE_FRAME, RIDE_LEFT_SIDE, RIDE_ON, SYNC_RX, SYNC_TX,
                             ZWIFT_COMPANY_ID, ZWIFT_SERVICE, ZwiftRideProtocol)
 
 log = logging.getLogger("zwift")
@@ -86,10 +86,11 @@ ADVERT_PATH = "/com/spacecheese/bluez_peripheral/advert0"
 
 
 class ZwiftRideEmulator:
-    def __init__(self, name: str = "KICKR BIKE PRO 1337", manufacturer_data: bool = False,
-                 device_type: int = RIDE_LEFT_SIDE, **_):
+    """Advertises as the left unit of a Zwift Ride: name, service FC82 and Zwift
+    manufacturer data (094A + device type). Zwift shows it as "<name> 1337" under Controls."""
+
+    def __init__(self, name: str = "Zwift Ride", device_type: int = RIDE_LEFT_SIDE):
         self.name = name
-        self.manufacturer_data = manufacturer_data
         self.device_type = device_type
         self.service = ZwiftRideService()
 
@@ -99,14 +100,13 @@ class ZwiftRideEmulator:
         self._services = ServiceCollection([self.service, DeviceInfoService(), BatteryService()])
         await self._services.register(bus, adapter=adapter)
         await NoIoAgent().register(bus)
-        mfr = {ZWIFT_COMPANY_ID: bytes([self.device_type, 0x13, 0x37])} if self.manufacturer_data else {}
-        # timeout 0: keep advertising (BlueZ); re-run if your BlueZ version stops anyway.
+        mfr = {ZWIFT_COMPANY_ID: bytes([self.device_type, 0x13, 0x37])}
+        # timeout 0: keep advertising. readvertise() restores it when BlueZ stops anyway.
         advert = Advertisement(self.name, ["FC82"], APPEARANCE_CYCLING, 0, manufacturerData=mfr)
         await advert.register(bus, adapter, ADVERT_PATH)
         self._bus, self._adapter, self._advert = bus, adapter, advert
-        log.info("Advertising as '%s' (FC82%s). In Zwift: Pairing -> Power Source -> '%s' "
-                 "(it should then also become the Controller).",
-                 self.name, " + Zwift manufacturer data" if mfr else "", self.name)
+        log.info("Advertising as '%s' (device type 0x%02X). In Zwift: Pairing -> Controls.",
+                 self.name, self.device_type)
 
     @property
     def zwift_connected(self) -> bool:
